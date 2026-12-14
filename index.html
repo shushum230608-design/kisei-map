@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>工事現場 周辺交通規制マップ</title>
+<meta name="claude:search" content="工事現場の周辺にある交通規制を地図に表示するページ。一方通行の矢印、通行止め、時間帯規制、重量・高さ制限、速度、右左折禁止、信号や一時停止を色分けして示し、方角と距離つきの一覧と規制メモのコピー機能がある。黒と黄色の工事現場風のデザイン。道路規制マップ、搬入ルート確認図。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15171a);--ink:light-dark(#16181b,#eceef0);--sub:light-dark(#5b626b,#a3aab3);--line:light-dark(#dfe2e6,#30343a);--panel:light-dark(#f5f6f7,#1d2024);--y:#ffcc00;--k:#111}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 "BIZ UDPGothic","Hiragino Sans","Yu Gothic",sans-serif;display:flex;flex-direction:column}
+button,input,select{font:inherit;font-size:16px}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #2f7cf6;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--k);color:#fff}
+.hz{height:8px;background:repeating-linear-gradient(-45deg,var(--y) 0 14px,var(--k) 14px 28px)}
+.hd{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:12px 16px}
+h1{margin:0;font-size:clamp(20px,2.6vw,28px);line-height:1.1;letter-spacing:.02em}
+h1 b{color:var(--y)}
+form{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 520px}
+#addr{flex:1 1 280px;height:44px;padding:0 12px;border:2px solid var(--y);border-radius:6px;background:#fff;color:#111}
+#rad{height:44px;border-radius:6px;border:2px solid #555;background:#222;color:#fff;padding:0 8px}
+.go{height:44px;padding:0 20px;border:0;border-radius:6px;background:var(--y);color:#111;font-weight:700}
+.go:disabled{opacity:.6}
+</style>
+<header>
+  <div class="hd">
+    <h1>工事現場 <b>周辺交通規制</b>マップ</h1>
+    <form id="f">
+      <input id="addr" placeholder="工事現場の住所（例：東京都千代田区丸の内1-9-1）または 緯度,経度" autocomplete="street-address">
+      <select id="rad" aria-label="調査範囲">
+        <option value="150">半径150m</option>
+        <option value="300" selected>半径300m</option>
+        <option value="500">半径500m</option>
+        <option value="800">半径800m</option>
+      </select>
+      <button class="go" id="go">地図を作成</button>
+    </form>
+  </div>
+  <div class="hz"></div>
+</header>
+
+<style>
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 380px;min-height:0}
+#map{min-height:420px;background:#e8e8e8}
+aside{border-left:1px solid var(--line);overflow:auto;padding:14px 16px 40px;background:var(--bg)}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr);}#map{height:62vh}aside{border-left:0;border-top:1px solid var(--line)}}
+#st{padding:10px 12px;border-radius:6px;background:var(--panel);font-size:14px;margin-bottom:12px}
+#st.err{background:#ffe9e6;color:#8a1b0c}
+#st.ok{background:light-dark(#fff6cc,#3a3210)}
+.site{font-weight:700;font-size:17px;line-height:1.35;margin:2px 0 4px}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}
+.tools button,.tools a{height:40px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);text-decoration:none;display:inline-flex;align-items:center;font-size:14px}
+h2{font-size:15px;margin:18px 0 6px;padding-bottom:4px;border-bottom:2px solid var(--ink)}
+.cat{border-bottom:1px solid var(--line)}
+.cat summary{display:flex;align-items:center;gap:8px;padding:9px 0;cursor:pointer;list-style:none}
+.cat summary::-webkit-details-marker{display:none}
+.cat input{width:20px;height:20px;accent-color:#111}
+.sw{width:22px;height:6px;border-radius:3px;flex:none}
+.cat .n{margin-left:auto;font-weight:700;font-variant-numeric:tabular-nums}
+.cat ul{list-style:none;margin:0 0 8px;padding:0}
+.cat li{padding:6px 8px;border-radius:5px;cursor:pointer;font-size:14px;line-height:1.45}
+.cat li:hover{background:var(--panel)}
+.cat li small{color:var(--sub);display:block}
+.empty{color:var(--sub);font-size:13px;padding:0 0 8px 30px}
+.note{font-size:13px;color:var(--sub);background:var(--panel);border-radius:6px;padding:10px 12px;margin-top:18px}
+.note b{color:var(--ink)}
+.note a{color:inherit}
+.key{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;font-size:13px}
+</style>
+<main>
+  <div id="map" role="application" aria-label="地図"></div>
+  <aside>
+    <div id="st">住所を入れて「地図を作成」を押してください。地図を長押し（PCは右クリック）しても現場を指定できます。現場マーカーはドラッグして位置を直せます（離すと再検索します）。</div>
+    <div id="sum" hidden>
+      <div class="site" id="sname"></div>
+      <div style="font-size:13px;color:var(--sub)" id="smeta"></div>
+      <div class="tools">
+        <button id="cp" type="button">規制メモをコピー</button>
+        <button id="pr" type="button">印刷 / PDF</button>
+        <button id="gj" type="button">GeoJSON保存</button>
+        <a id="gm" target="_blank" rel="noopener">Googleマップ</a>
+        <a id="sv" target="_blank" rel="noopener">ストリートビュー</a>
+      </div>
+    </div>
+    <h2>規制の種類（チェックで表示切替）</h2>
+    <div id="cats"></div>
+
+    <h2>凡例</h2>
+    <div class="key" id="key"></div>
+
+    <div class="note">
+      <b>ご注意：</b>規制情報は OpenStreetMap（有志による地図データ）から取得しています。日本では一方通行・信号は比較的整備されていますが、<b>時間帯規制・駐車禁止・指定方向外進行禁止などは未登録のことが多い</b>です。表示が無い＝規制が無い、ではありません。道路使用許可・搬入計画の前に、<b>現地確認と所轄警察署への確認</b>を必ず行ってください。<br>
+      参考：<a href="https://www.jartic.or.jp/" target="_blank" rel="noopener">日本道路交通情報センター</a> ／ 地図：<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">国土地理院</a> ／ データ：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+    </div>
+  </aside>
+</main>
+
+<style>
+.ic{background:none;border:0}
+.sg{display:grid;place-items:center;font-weight:700;font-family:"BIZ UDPGothic",sans-serif;box-shadow:0 1px 3px #0006}
+.spd{width:30px;height:30px;border-radius:50%;background:#fff;border:4px solid #d61f26;color:#1b3e9b;font-size:13px}
+.lim{min-width:38px;height:30px;padding:0 4px;border-radius:15px;background:#fff;border:3px solid #d61f26;color:#111;font-size:11px;line-height:1}
+.stop{width:0;height:0;box-shadow:none;border-left:14px solid transparent;border-right:14px solid transparent;border-top:24px solid #d61f26;position:relative}
+.stop i{position:absolute;top:-23px;left:-6px;color:#fff;font-size:11px;font-style:normal}
+.sig{width:26px;height:14px;border-radius:3px;background:#222;display:flex;gap:2px;align-items:center;justify-content:center}
+.sig i{width:5px;height:5px;border-radius:50%}
+.cr{width:20px;height:20px;background:#1e5bb8;border-radius:3px;color:#fff;font-size:11px}
+.lc{width:22px;height:22px;background:var(--y);border:2px solid #111;transform:rotate(45deg)}
+.lc i{transform:rotate(-45deg);font-style:normal;font-size:10px;color:#111}
+.trn{width:28px;height:28px;border-radius:50%;background:#1e5bb8;border:2px solid #fff;color:#fff;font-size:16px;position:relative;overflow:hidden}
+.trn::after{content:"";position:absolute;left:-4px;right:-4px;top:12px;height:3px;background:#d61f26;transform:rotate(-45deg)}
+.tsg{padding:2px 5px;background:#fff;border:2px solid #1e5bb8;border-radius:4px;color:#1e5bb8;font-size:10px;white-space:nowrap}
+.ar svg{display:block;filter:drop-shadow(0 0 1px #fff)}
+.siteic{width:30px;height:30px;background:var(--y);border:3px solid #111;transform:rotate(45deg);display:grid;place-items:center;box-shadow:0 2px 6px #0008}
+.siteic i{transform:rotate(-45deg);font-style:normal;font-weight:700;color:#111;font-size:14px}
+.leaflet-popup-content{font:14px/1.5 "BIZ UDPGothic",sans-serif;margin:10px 14px}
+.pp b{font-size:15px}.pp ul{margin:6px 0;padding-left:18px}.pp details{font-size:12px;color:#555}.pp code{font-size:11px;word-break:break-all}
+@media print{
+  header form,.tools,#st,.note a{display:none!important}
+  body{display:block}
+  main{display:block}
+  #map{height:640px;page-break-after:always}
+  aside{border:0;overflow:visible}
+  .cat details,.cat ul{display:block}
+}
+</style>
+
+<!--EMBED-->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const EMB=window.EMBED||null;
+const $=s=>document.querySelector(s);
+if(EMB){
+  $('#f').hidden=true;$('#pr').hidden=true;$('#gj').hidden=true;
+  $('#st').textContent='データを読み込み中…';
+}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- 地図 ---------- */
+const gsi=(id,ext='png',a='地理院タイル')=>L.tileLayer(`https://cyberjapandata.gsi.go.jp/xyz/${id}/{z}/{x}/{y}.${ext}`,{maxZoom:20,maxNativeZoom:18,attribution:`<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">${a}</a>`});
+const bases={
+  '地理院 淡色':gsi('pale'),
+  '地理院 標準':gsi('std'),
+  '航空写真':gsi('seamlessphoto','jpg','地理院タイル（写真）'),
+  'OpenStreetMap':L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:20,maxNativeZoom:19,attribution:'© OpenStreetMap contributors'})
+};
+const map=L.map('map',{layers:EMB?[]:[bases['地理院 淡色']],maxZoom:20}).setView(EMB?EMB.site:[35.6812,139.7671],EMB?(EMB.radius>300?16:17):16);
+if(EMB){
+  L.imageOverlay(EMB.img,EMB.bounds,{attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank">地理院タイル</a> ／ © OpenStreetMap contributors'}).addTo(map);
+  map.setMaxBounds(L.latLngBounds(EMB.bounds).pad(0.1));map.setMinZoom(15);
+}else L.control.layers(bases,null,{position:'topright'}).addTo(map);
+L.control.scale({imperial:false}).addTo(map);
+
+/* ---------- 規制カテゴリ ---------- */
+const CATS=[
+  {id:'oneway',name:'一方通行',color:'#1565c0'},
+  {id:'closed',name:'通行止め・進入制限',color:'#d32f2f'},
+  {id:'cond',name:'時間帯規制（通学路など）',color:'#ef6c00'},
+  {id:'limit',name:'重量・高さ・幅の制限',color:'#7b1fa2'},
+  {id:'speed',name:'最高速度',color:'#c62828'},
+  {id:'park',name:'駐車・駐停車禁止',color:'#00838f'},
+  {id:'turn',name:'右左折・転回禁止',color:'#1e5bb8'},
+  {id:'point',name:'信号・一時停止・横断歩道・踏切',color:'#37474f'}
+];
+const groups={};CATS.forEach(c=>groups[c.id]=L.layerGroup().addTo(map));
+let items=[],site=null,siteMarker=null,circle=null,lastGeo=null,lastName='';
+
+/* ---------- 和訳 ---------- */
+const ACC={no:'通行禁止',private:'関係者以外通行禁止',destination:'沿道に用のある車両以外通行禁止',delivery:'配送車両のみ通行可',agricultural:'農耕車のみ',forestry:'林業車両のみ',customers:'利用者のみ',permit:'許可車両のみ'};
+const VEH={access:'全交通',vehicle:'車両',motor_vehicle:'自動車・原付',motorcar:'自動車',hgv:'大型貨物車',goods:'貨物車',bus:'バス',motorcycle:'二輪車'};
+const HW={motorway:'高速道路',trunk:'国道等幹線',primary:'主要道路',secondary:'県道等',tertiary:'一般道',unclassified:'一般道',residential:'生活道路',service:'通路・構内道路',living_street:'生活ゾーン道路',pedestrian:'歩行者専用道路',track:'農道・林道'};
+const DAY={Mo:'月',Tu:'火',We:'水',Th:'木',Fr:'金',Sa:'土',Su:'日',PH:'祝'};
+const jpCond=s=>String(s).replace(/\b(Mo|Tu|We|Th|Fr|Sa|Su|PH)\b/g,m=>DAY[m]).replace(/\b(no|private|destination|delivery)\s*@/g,(m,v)=>(ACC[v]||v)+' ').replace(/\byes\s*@/g,'通行可 ').replace(/\(|\)/g,' ').replace(/;/g,'／').replace(/\s+/g,' ').trim();
+const TURN={no_right_turn:['右折禁止','↱'],no_left_turn:['左折禁止','↰'],no_u_turn:['転回（Uターン）禁止','↶'],no_straight_on:['直進禁止','↑'],only_right_turn:['右折のみ可','↱'],only_left_turn:['左折のみ可','↰'],only_straight_on:['直進のみ可','↑'],no_entry:['進入禁止','⛔'],no_exit:['退出禁止','⛔']};
+const SIGN={'301':'通行止め','302':'車両通行止め','303':'車両進入禁止','305':'大型貨物自動車等通行止め','313':'転回禁止','315':'駐停車禁止','316':'駐車禁止','323':'最高速度','326':'一方通行','329':'徐行','330':'一時停止'};
+const jpSign=v=>String(v).split(/[;,]/).map(x=>{const m=x.match(/JP:(\d{3})/);return m&&SIGN[m[1]]?SIGN[m[1]]:x}).join('・');
+const roadName=t=>t.name||(t.ref?'道路番号 '+t.ref:'')||HW[t.highway]||'名称なしの道路';
+
+/* ---------- 距離と方角 ---------- */
+const DIRS=['北','北東','東','南東','南','南西','西','北西'];
+const bearing=(a,b)=>{const dx=(b[1]-a[1])*Math.cos(a[0]*Math.PI/180),dy=b[0]-a[0];return (Math.atan2(dx,dy)*180/Math.PI+360)%360};
+const rel=ll=>{const d=Math.round(map.distance(site,ll));return {d,txt:d<15?'現場付近':`${DIRS[Math.round(bearing(site,ll)/45)%8]} ${d}m`}};
+
+/* ---------- アイコン ---------- */
+const di=(html,w,h)=>L.divIcon({className:'ic',html,iconSize:[w,h],iconAnchor:[w/2,h/2],popupAnchor:[0,-h/2]});
+const arrowIcon=(deg,col)=>L.divIcon({className:'ic ar',html:`<svg width="16" height="16" viewBox="0 0 16 16" style="transform:rotate(${deg}deg)"><path d="M8 1 15 15 8 11 1 15Z" fill="${col}" stroke="#fff" stroke-width="1.2"/></svg>`,iconSize:[16,16],iconAnchor:[8,8]});
+
+function addItem(cat,title,detail,ll,layer){
+  const r=rel(ll);items.push({cat,title,detail,ll,layer,d:r.d,where:r.txt});
+}
+function popup(t,lines,el){
+  return `<div class="pp"><b>${esc(roadName(t))}</b><ul>${lines.map(l=>`<li>${esc(l)}</li>`).join('')}</ul>
+  <details><summary>OSMの元データ</summary><code>${esc(Object.entries(t).map(([k,v])=>k+'='+v).join(' / '))}</code><br>
+  <a href="https://www.openstreetmap.org/${el.type}/${el.id}" target="_blank" rel="noopener">OSMで確認・修正</a></details></div>`;
+}
+
+/* ---------- 一方通行の矢印 ---------- */
+function arrows(lls,rev,col,grp){
+  const pts=rev?[...lls].reverse():lls;let acc=18;
+  for(let i=0;i<pts.length-1;i++){
+    const a=pts[i],b=pts[i+1],seg=map.distance(a,b);
+    while(acc<seg){const f=acc/seg;
+      L.marker([a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f],{icon:arrowIcon(bearing(a,b),col),interactive:false,keyboard:false}).addTo(grp);
+      acc+=40}
+    acc-=seg;
+  }
+}
+
+/* ---------- 標識バッジ（重複を間引く） ---------- */
+const badges=[];
+function badge(cat,label,cls,ll,pop,title,detail){
+  if(badges.some(b=>b.label===label&&map.distance(b.ll,ll)<70))return;
+  badges.push({label,ll});
+  const m=L.marker(ll,{icon:di(`<div class="sg ${cls}">${esc(label)}</div>`,cls==='spd'?30:40,30),title}).bindPopup(pop).addTo(groups[cat]);
+  addItem(cat,title,detail,ll,m);
+}
+
+/* ---------- 道路（way）の解析 ---------- */
+const BAD=/^(no|private|destination|delivery|agricultural|forestry|customers|permit)$/;
+function doWay(el){
+  const t=el.tags||{};if(!el.geometry)return;
+  const lls=el.geometry.map(g=>[g.lat,g.lon]);
+  const mid=lls[Math.floor(lls.length/2)],nm=roadName(t);
+  const lines=[];
+
+  // 一方通行
+  const ow=t.oneway;
+  if(['yes','1','true','-1'].includes(ow)||(t.junction==='roundabout'&&ow!=='no')){
+    const ex=t['oneway:bicycle']==='no'?'（自転車を除く）':'';
+    const c=t['oneway:conditional']?' ／ '+jpCond(t['oneway:conditional']):'';
+    lines.push('一方通行'+ex+c);
+  }
+  // 通行止め・進入制限
+  const cl=[];
+  for(const k in VEH){if(BAD.test(t[k]||''))cl.push(`${VEH[k]}：${ACC[t[k]]}`)}
+  if(t.highway==='pedestrian')cl.push('歩行者専用（車両通行止め）');
+  if(t.highway==='living_street')cl.push('生活ゾーン（徐行・通り抜け抑制）');
+  // 時間帯
+  const cd=Object.keys(t).filter(k=>/:conditional$/.test(k)&&k!=='oneway:conditional').map(k=>`${VEH[k.split(':')[0]]||k.split(':')[0]}：${jpCond(t[k])}`);
+  // 制限
+  const lm=[];
+  if(t.maxweight)lm.push(['重量制限 '+t.maxweight+(/t$/.test(t.maxweight)?'':'t'),t.maxweight.replace(/\s*t$/,'')+'t']);
+  if(t.maxaxleload)lm.push(['軸重制限 '+t.maxaxleload+'t',t.maxaxleload+'t軸']);
+  if(t.maxheight&&t.maxheight!=='none'&&t.maxheight!=='default')lm.push(['高さ制限 '+t.maxheight+'m',t.maxheight.replace(/\s*m$/,'')+'m']);
+  if(t.maxwidth)lm.push(['幅制限 '+t.maxwidth+'m','幅'+t.maxwidth.replace(/\s*m$/,'')]);
+  if(t.maxlength)lm.push(['長さ制限 '+t.maxlength+'m','長'+t.maxlength.replace(/\s*m$/,'')]);
+  // 駐車
+  const pk=Object.entries(t).filter(([k,v])=>/^parking:/.test(k)&&/(no_parking|no_stopping|^no$)/.test(v)).map(([k,v])=>{
+    const side=/left/.test(k)?'左側':/right/.test(k)?'右側':'両側';return side+(/no_stopping/.test(v)?' 駐停車禁止':' 駐車禁止')});
+
+  const all=[...lines,...cl,...cd,...lm.map(x=>x[0]),...pk];
+  if(t.maxspeed&&t.maxspeed!=='none')all.push('最高速度 '+t.maxspeed+'km/h'+(t['maxspeed:conditional']?'（'+jpCond(t['maxspeed:conditional'])+'）':''));
+  if(t.width)all.push('道路幅員（参考） '+t.width+'m');
+  const pop=popup(t,all,el);
+
+  if(lines.length){
+    const col='#1565c0',l=L.polyline(lls,{color:col,weight:6,opacity:.55}).bindPopup(pop).addTo(groups.oneway);
+    arrows(lls,ow==='-1',col,groups.oneway);addItem('oneway',nm,lines.join(' ／ '),mid,l);
+  }
+  if(cl.length){const l=L.polyline(lls,{color:'#d32f2f',weight:5,dashArray:'8 6'}).bindPopup(pop).addTo(groups.closed);addItem('closed',nm,cl.join(' ／ '),mid,l)}
+  if(cd.length){const l=L.polyline(lls,{color:'#ef6c00',weight:7,opacity:.7,dashArray:'2 8',lineCap:'round'}).bindPopup(pop).addTo(groups.cond);addItem('cond',nm,cd.join(' ／ '),mid,l)}
+  if(lm.length){
+    L.polyline(lls,{color:'#7b1fa2',weight:4,opacity:.55}).bindPopup(pop).addTo(groups.limit);
+    const p=lls[Math.floor(lls.length/3)]||mid;lm.forEach((x,i)=>badge('limit',x[1],'lim',i?mid:p,pop,nm,x[0]));
+  }
+  if(t.maxspeed&&/^\d+$/.test(t.maxspeed)){const p=lls[Math.floor(lls.length*2/3)]||mid;badge('speed',t.maxspeed,'spd',p,pop,nm,'最高速度 '+t.maxspeed+'km/h')}
+  if(pk.length){const l=L.polyline(lls,{color:'#00838f',weight:4,dashArray:'1 7',lineCap:'round'}).bindPopup(pop).addTo(groups.park);addItem('park',nm,pk.join(' ／ '),mid,l)}
+}
+
+/* ---------- 点（node）の解析 ---------- */
+function doNode(el){
+  const t=el.tags||{},ll=[el.lat,el.lon];let html,w=22,h=22,title,cat='point';
+  if(t.highway==='traffic_signals'){html='<div class="sg sig"><i style="background:#3c9"></i><i style="background:#fc0"></i><i style="background:#e33"></i></div>';w=26;h=14;title='信号機'}
+  else if(t.highway==='stop'){html='<div class="sg stop"><i>止</i></div>';w=28;h=24;title='一時停止'}
+  else if(t.highway==='give_way'){html='<div class="sg stop" style="border-top-color:#e88"><i>徐</i></div>';w=28;h=24;title='徐行・譲れ'}
+  else if(t.railway==='level_crossing'){html='<div class="sg lc"><i>踏</i></div>';title='踏切'}
+  else if(t.highway==='crossing'||t.crossing){if(t.crossing==='unmarked')return;html='<div class="sg cr">横</div>';w=h=20;title=t.crossing==='traffic_signals'?'横断歩道（信号付き）':'横断歩道'}
+  else if(t.highway==='speed_camera'){html='<div class="sg cr" style="background:#555">速</div>';w=h=20;title='速度取締装置'}
+  else if(t.traffic_sign){const s=jpSign(t.traffic_sign);html=`<div class="sg tsg">${esc(s)}</div>`;w=Math.min(140,14+s.length*11);h=20;title='標識：'+s;cat=/一方/.test(s)?'oneway':/停止|徐行/.test(s)?'point':/駐/.test(s)?'park':/禁止|止め/.test(s)?'closed':/速度/.test(s)?'speed':'point'}
+  else return;
+  const extra=t.traffic_sign&&!/^標識/.test(title)?'（標識：'+jpSign(t.traffic_sign)+'）':'';
+  const m=L.marker(ll,{icon:di(html,w,h),title}).bindPopup(`<div class="pp"><b>${esc(title)}</b>${esc(extra)}<br><a href="https://www.openstreetmap.org/node/${el.id}" target="_blank" rel="noopener">OSMで確認</a></div>`).addTo(groups[cat]);
+  addItem(cat,title,t.name||t['crossing:name']||'',ll,m);
+}
+
+/* ---------- 右左折禁止（relation） ---------- */
+function doRel(el){
+  const t=el.tags||{},r=t.restriction||t['restriction:motorcar']||t['restriction:motor_vehicle'];if(!r)return;
+  const via=(el.members||[]).find(m=>m.role==='via');let ll=null;
+  if(via&&via.type==='node'&&via.lat)ll=[via.lat,via.lon];
+  else if(via&&via.geometry){const g=via.geometry[Math.floor(via.geometry.length/2)];ll=[g.lat,g.lon]}
+  else{const fr=(el.members||[]).find(m=>m.role==='from'&&m.geometry);if(fr){const g=fr.geometry.at(-1);ll=[g.lat,g.lon]}}
+  if(!ll)return;
+  const [label,sym]=TURN[r]||[r,'!'];
+  const cond=t['restriction:conditional']?'（'+jpCond(t['restriction:conditional'])+'）':'';
+  const ex=t.except?'（除外：'+t.except+'）':'';
+  const m=L.marker(ll,{icon:di(`<div class="sg trn">${sym}</div>`,28,28),title:label}).bindPopup(`<div class="pp"><b>${esc(label)}</b> ${esc(cond+ex)}<br><a href="https://www.openstreetmap.org/relation/${el.id}" target="_blank" rel="noopener">OSMで確認</a></div>`).addTo(groups.turn);
+  addItem('turn',label,cond+ex,ll,m);
+}
+
+/* ---------- データ取得 ---------- */
+const st=(msg,cls='')=>{const e=$('#st');e.textContent=msg;e.className=cls};
+async function geocode(q){
+  const m=q.trim().match(/^(-?\d+\.\d+)\s*[, 、]\s*(-?\d+\.\d+)$/);
+  if(m)return {ll:[+m[1],+m[2]],name:`座標 ${m[1]}, ${m[2]}`};
+  try{
+    const r=await fetch('https://msearch.gsi.go.jp/address-search/AddressSearch?q='+encodeURIComponent(q));
+    const j=await r.json();
+    if(j&&j.length){const c=j[0].geometry.coordinates;return {ll:[c[1],c[0]],name:j[0].properties.title}}
+  }catch(e){}
+  const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=jp&accept-language=ja&q='+encodeURIComponent(q));
+  const j=await r.json();
+  if(j&&j.length)return {ll:[+j[0].lat,+j[0].lon],name:j[0].display_name};
+  throw new Error('住所が見つかりませんでした。番地まで入れるか、「35.68,139.76」のように緯度経度で入力してください。');
+}
+const EP=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+async function overpass(ll,R){
+  const a=`(around:${R},${ll[0]},${ll[1]})`;
+  const q=`[out:json][timeout:40];(
+way${a}[highway][oneway];
+way${a}[highway][junction=roundabout];
+way${a}[highway][maxspeed];
+way${a}[highway][~"^(maxweight|maxheight|maxwidth|maxlength|maxaxleload)$"~"."];
+way${a}[highway][~"^(access|vehicle|motor_vehicle|motorcar|hgv|goods|bus|motorcycle)$"~"^(no|private|destination|delivery|agricultural|forestry|customers|permit)$"];
+way${a}[highway][~":conditional$"~"."];
+way${a}[highway][~"^parking:"~"no"];
+way${a}[highway~"^(pedestrian|living_street)$"];
+node${a}[highway~"^(traffic_signals|stop|give_way|crossing|speed_camera)$"];
+node${a}[railway=level_crossing];
+node${a}[traffic_sign];
+relation${a}[type=restriction];
+);out body geom;`;
+  let err;
+  for(const ep of EP){
+    try{
+      st('道路規制データを取得中…（'+new URL(ep).host+'）');
+      const r=await fetch(ep,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      if(!r.ok)throw new Error('HTTP '+r.status);
+      return await r.json();
+    }catch(e){err=e}
+  }
+  throw new Error('規制データのサーバーに接続できませんでした（'+(err&&err.message)+'）。少し時間をおいて再度お試しください。');
+}
+
+/* ---------- 描画 ---------- */
+function render(data){
+  Object.values(groups).forEach(g=>g.clearLayers());items=[];badges.length=0;
+  const els=data.elements||[];const seen=new Set();
+  for(const el of els){const k=el.type+el.id;if(seen.has(k))continue;seen.add(k);
+    try{el.type==='way'?doWay(el):el.type==='node'?doNode(el):doRel(el)}catch(e){console.warn(e,el)}}
+  lastGeo=els;buildList();
+}
+function buildList(){
+  $('#cats').innerHTML=CATS.map(c=>{
+    const list=items.filter(i=>i.cat===c.id).sort((a,b)=>a.d-b.d);
+    return `<details class="cat" ${list.length&&list.length<15?'open':''}><summary>
+      <input type="checkbox" data-c="${c.id}" ${map.hasLayer(groups[c.id])?'checked':''} aria-label="${c.name}を表示">
+      <span class="sw" style="background:${c.color}"></span>${c.name}<span class="n">${list.length}</span></summary>
+      ${list.length?`<ul>${list.map(i=>`<li data-i="${items.indexOf(i)}">${esc(i.title)}　<small>${esc(i.detail)}${i.detail?' ・ ':''}${esc(i.where)}</small></li>`).join('')}</ul>`:'<div class="empty">範囲内にデータなし</div>'}
+    </details>`}).join('');
+}
+$('#cats').addEventListener('click',e=>{
+  const cb=e.target.closest('input[data-c]');
+  if(cb){e.stopPropagation();const g=groups[cb.dataset.c];cb.checked?g.addTo(map):map.removeLayer(g);return}
+  const li=e.target.closest('li[data-i]');if(!li)return;
+  const it=items[+li.dataset.i];if(!map.hasLayer(groups[it.cat]))groups[it.cat].addTo(map);
+  map.setView(it.ll,Math.max(map.getZoom(),18));
+  if(it.layer.openPopup)it.layer.openPopup(it.ll);
+  if(innerWidth<=860)$('#map').scrollIntoView({behavior:'smooth'});
+});
+
+$('#key').innerHTML=[
+  ['<svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="#1565c0" stroke-width="5" opacity=".6"/><path d="M26 1 33 5 26 9Z" fill="#1565c0"/></svg>','一方通行（矢印＝進行方向）'],
+  ['<svg width="34" height="10"><line x1="0" y1="5" x2="34" y2="5" stroke="#d32f2f" stroke-width="4" stroke-dasharray="7 5"/></svg>','通行止め・進入制限'],
+  ['<svg width="34" height="10"><line x1="2" y1="5" x2="34" y2="5" stroke="#ef6c00" stroke-width="6" stroke-dasharray="1 7" stroke-linecap="round"/></svg>','時間帯規制'],
+  ['<div class="sg lim" style="display:inline-grid">3.3m</div>','重量・高さ・幅の制限'],
+  ['<div class="sg spd" style="display:inline-grid">30</div>','最高速度'],
+  ['<div class="sg trn" style="display:inline-grid">↱</div>','右左折・転回禁止'],
+  ['<div class="sg stop" style="display:inline-block"><i>止</i></div>','一時停止'],
+  ['<div class="sg sig" style="display:inline-flex"><i style="background:#3c9"></i><i style="background:#fc0"></i><i style="background:#e33"></i></div>','信号機'],
+  ['<div class="siteic" style="width:22px;height:22px"><i style="font-size:11px">工</i></div>','工事現場（ドラッグで移動）']
+].map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('');
+
+/* ---------- 実行 ---------- */
+async function runAt(ll,name){
+  const R=+$('#rad').value;site=ll;lastName=name;
+  if(!siteMarker){
+    siteMarker=L.marker(ll,{draggable:true,zIndexOffset:1000,icon:di('<div class="siteic"><i>工</i></div>',30,30),title:'工事現場'}).addTo(map);
+    siteMarker.on('dragend',()=>{const p=siteMarker.getLatLng();runAt([p.lat,p.lng],lastName+'（位置調整）')});
+  }else siteMarker.setLatLng(ll);
+  siteMarker.bindPopup(`<b>工事現場</b><br>${esc(name)}`);
+  if(circle)circle.remove();
+  circle=L.circle(ll,{radius:R,color:'#111',weight:2,dashArray:'6 6',fill:true,fillColor:'#ffcc00',fillOpacity:.06,interactive:false}).addTo(map);
+  map.fitBounds(circle.getBounds(),{padding:[10,10]});
+  $('#go').disabled=true;
+  try{
+    const data=EMB?EMB.data:await overpass(ll,R);render(data);
+    const n=items.length;
+    st(n?`取得完了：範囲内の規制・交通施設 ${n} 件を表示しました。`:'範囲内に登録された規制データがありませんでした（未登録の可能性があります）。',n?'ok':'');
+    $('#sum').hidden=false;$('#sname').textContent=name;
+    $('#smeta').textContent=`${ll[0].toFixed(6)}, ${ll[1].toFixed(6)} ／ 半径${R}m ／ データ取得 ${EMB?EMB.fetched:new Date().toLocaleString('ja-JP')}`;
+    $('#gm').href=`https://www.google.com/maps/search/?api=1&query=${ll[0]},${ll[1]}`;
+    $('#sv').href=`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${ll[0]},${ll[1]}`;
+    try{localStorage.setItem('kj-last',JSON.stringify({q:$('#addr').value,R}))}catch(e){}
+  }catch(e){st(e.message,'err')}
+  $('#go').disabled=false;
+}
+$('#f').addEventListener('submit',async e=>{
+  e.preventDefault();const q=$('#addr').value.trim();if(!q){$('#addr').focus();return}
+  $('#go').disabled=true;st('住所を検索中…');
+  try{const g=await geocode(q);await runAt(g.ll,g.name)}catch(err){st(err.message,'err');$('#go').disabled=false}
+});
+
+/* ---------- 出力 ---------- */
+$('#cp').addEventListener('click',async()=>{
+  const R=$('#rad').value;
+  let s=`【工事現場周辺 交通規制メモ】\n所在地：${lastName}\n座標：${site[0].toFixed(6)}, ${site[1].toFixed(6)}\n調査範囲：半径${R}m\n作成：${new Date().toLocaleString('ja-JP')}\n`;
+  for(const c of CATS){const l=items.filter(i=>i.cat===c.id).sort((a,b)=>a.d-b.d);
+    s+=`\n■${c.name}（${l.length}件）\n`+(l.length?l.slice(0,30).map(i=>`・${i.title}${i.detail?'：'+i.detail:''}（${i.where}）`).join('\n'):'・登録なし')+(l.length>30?`\n・ほか${l.length-30}件`:'')+'\n'}
+  s+='\n※OpenStreetMapのデータに基づく参考情報。現地および所轄警察署で要確認。';
+  try{await navigator.clipboard.writeText(s);st('規制メモをコピーしました。施工計画書やメールに貼り付けられます。','ok')}
+  catch(e){st('コピーできませんでした。ブラウザの設定をご確認ください。','err')}
+});
+$('#pr').addEventListener('click',()=>window.print());
+$('#gj').addEventListener('click',()=>{
+  const fc={type:'FeatureCollection',features:items.map(i=>({type:'Feature',properties:{category:CATS.find(c=>c.id===i.cat).name,name:i.title,detail:i.detail,position:i.where},geometry:{type:'Point',coordinates:[i.ll[1],i.ll[0]]}}))};
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(fc,null,1)],{type:'application/geo+json'}));
+  a.download='交通規制_'+(lastName||'現場').replace(/[\\/:*?"<>|\s]/g,'_').slice(0,40)+'.geojson';a.click();
+});
+
+map.on('contextmenu',e=>{if(EMB)return;$('#addr').value=e.latlng.lat.toFixed(6)+','+e.latlng.lng.toFixed(6);runAt([e.latlng.lat,e.latlng.lng],'地図で指定した地点')});
+buildList();
+if(EMB){
+  const o=document.createElement('option');o.value=EMB.radius;o.textContent='半径'+EMB.radius+'m';$('#rad').append(o);$('#rad').value=EMB.radius;
+  $('#addr').value=EMB.query||'';
+  runAt(EMB.site,EMB.name).then(()=>{if(!siteMarker)return;siteMarker.dragging.disable();siteMarker.off('dragend')});
+}else{
+try{const s=JSON.parse(localStorage.getItem('kj-last')||'null');if(s){$('#addr').value=s.q||'';$('#rad').value=s.R||300}}catch(e){}
+}
+}
+</script>
+</body>
+</html>
